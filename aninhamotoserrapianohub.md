@@ -2254,12 +2254,48 @@ function PianoAdapter.PlayKeys(keys, midis, dur)
 end
 
 local settings = { Speed = 1.0, Volume = 0.8, Loop = false, Shuffle = false, Favorites = {}, History = {} }
-local function saveSettings() pcall(function() player:SetAttribute("AninhaPianoHub_Settings", HttpService:JSONEncode(settings)) end) end
+local ImportedSheets = {} -- slug -> texto da partitura (colado por você no botão Importar)
+
+local ROOT_DIR = "AninhaPianoHub"
+local DATA_PATH = ROOT_DIR .. "/dados.json"
+local canFile = (writefile and readfile and isfile and isfolder and makefolder) and true or false
+if canFile and not isfolder(ROOT_DIR) then pcall(makefolder, ROOT_DIR) end
+
+local function saveSettings()
+	pcall(function() player:SetAttribute("AninhaPianoHub_Settings", HttpService:JSONEncode(settings)) end)
+	if canFile then
+		pcall(function()
+			writefile(DATA_PATH, HttpService:JSONEncode({ settings = settings, imported = ImportedSheets }))
+		end)
+	end
+end
 pcall(function()
-	local raw = player:GetAttribute("AninhaPianoHub_Settings")
-	if type(raw) == "string" then local dec = HttpService:JSONDecode(raw); if type(dec) == "table" then for k, v in pairs(dec) do settings[k] = v end end end
+	-- 1) tenta carregar do arquivo local (sobrevive a reinícios do jogo/executor)
+	if canFile and isfile(DATA_PATH) then
+		local dec = HttpService:JSONDecode(readfile(DATA_PATH))
+		if type(dec) == "table" then
+			if type(dec.settings) == "table" then for k, v in pairs(dec.settings) do settings[k] = v end end
+			if type(dec.imported) == "table" then ImportedSheets = dec.imported end
+		end
+	else
+		-- 2) fallback: atributo do jogador (não é salvo em disco, mas funciona durante a sessão)
+		local raw = player:GetAttribute("AninhaPianoHub_Settings")
+		if type(raw) == "string" then local dec = HttpService:JSONDecode(raw); if type(dec) == "table" then for k, v in pairs(dec) do settings[k] = v end end end
+	end
 end)
 PianoAdapter.volume = settings.Volume
+
+-- Importa uma partitura nova (mesmo formato de texto usado em BUILTIN_SHEETS:
+-- letras = teclas, [abc] = acorde, "-" = sustenta, espaço = respiro).
+-- Você só deve importar partituras que tenha o direito de usar.
+local function importSheet(slug, sheetText)
+	if not slug or slug == "" or not sheetText or sheetText == "" then
+		return false, "Preencha o slug/id da música e cole a partitura."
+	end
+	ImportedSheets[slug] = sheetText
+	saveSettings()
+	return true, "Partitura salva para \"" .. slug .. "\"."
+end
 
 local state, currentSong, parsedSong = "Idle", nil, nil
 local eventIdx, elapsed, lastTick, hbConn = 1, 0, 0, nil
@@ -2268,18 +2304,32 @@ local sheetCache = {}
 
 local function loadSheetText(slug)
 	if sheetCache[slug] then return sheetCache[slug] end
-	local remotes = ReplicatedStorage:FindFirstChild("AninhaPianoRemotes")
-	local rf = remotes and remotes:FindFirstChild("FetchSheet")
-	if rf and rf:IsA("RemoteFunction") then
-		local ok, res = pcall(function() return rf:InvokeServer(slug, "Normal") end)
-		if ok and type(res) == "table" and res.ok and type(res.sheet) == "string" then sheetCache[slug] = res.sheet; return res.sheet end
+	-- 1) partitura importada por você (prioridade, pode sobrescrever uma padrão)
+	if ImportedSheets[slug] and ImportedSheets[slug] ~= "" then
+		sheetCache[slug] = ImportedSheets[slug]
+		return ImportedSheets[slug]
 	end
+	-- 2) partitura já embutida no script
 	if BUILTIN_SHEETS[slug] then
 		local b = BUILTIN_SHEETS[slug]
 		local txt = type(b) == "table" and (b.Normal or select(2, next(b))) or b
 		if type(txt) == "string" then sheetCache[slug] = txt; return txt end
 	end
+	-- 3) (opcional) um servidor próprio seu, se você montar um. Sem isso configurado
+	--    isso simplesmente não encontra nada e cai no "return nil" abaixo, sem travar.
+	local okRemotes, remotes = pcall(function() return ReplicatedStorage:FindFirstChild("AninhaPianoRemotes") end)
+	if okRemotes and remotes then
+		local rf = remotes:FindFirstChild("FetchSheet")
+		if rf and rf:IsA("RemoteFunction") then
+			local ok, res = pcall(function() return rf:InvokeServer(slug, "Normal") end)
+			if ok and type(res) == "table" and res.ok and type(res.sheet) == "string" then sheetCache[slug] = res.sheet; return res.sheet end
+		end
+	end
 	return nil
+end
+
+local function hasSheet(slug)
+	return (ImportedSheets[slug] ~= nil) or (BUILTIN_SHEETS[slug] ~= nil)
 end
 
 local oldGui = playerGui:FindFirstChild("AninhaMotoserraPianoHub"); if oldGui then oldGui:Destroy() end
@@ -2342,14 +2392,20 @@ local function stopSong()
 	if parsedSong then timeLbl.Text = "00:00 / " .. fmtTime(parsedSong.totalDuration) end
 end
 
+local openImportPopup -- declarado mais abaixo, usado aqui como forward reference
+
 local function startSong(song)
 	stopSong()
+	local sheet = loadSheetText(song.slug)
+	if not sheet then
+		nowLbl.Text = "📥 \"" .. song.title .. "\" ainda não tem partitura — cole uma no Importar."
+		if openImportPopup then openImportPopup(song) end
+		return
+	end
 	local okCompat, reason = PianoAdapter.CheckCompatibility()
 	compatLbl.Text = "🎹 " .. reason
 	if not okCompat then nowLbl.Text = "⚠️ " .. reason; return end
 	nowLbl.Text = "⏳ Carregando " .. song.title .. "..."
-	local sheet = loadSheetText(song.slug)
-	if not sheet then nowLbl.Text = "⚠️ Ative HttpService + AninhaPianoServer para baixar esta partitura."; return end
 	parsedSong = parseSheet(sheet, 120, 0); currentSong = song
 	nowLbl.Text = "🎵 " .. song.title .. " — " .. song.artist
 	for idx = #settings.History, 1, -1 do if settings.History[idx] == song.slug then table.remove(settings.History, idx) end end
@@ -2401,8 +2457,20 @@ local function renderList()
 		local aLbl = Instance.new("TextLabel"); aLbl.Size = UDim2.new(1, -110, 0, 16); aLbl.Position = UDim2.fromOffset(10, 23); aLbl.BackgroundTransparency = 1; aLbl.Font = Enum.Font.Gotham; aLbl.Text = song.artist; aLbl.TextColor3 = Theme.TextSecondary; aLbl.TextSize = 11; aLbl.TextXAlignment = Enum.TextXAlignment.Left; aLbl.Parent = row
 		local favBtn = Instance.new("TextButton"); favBtn.Size = UDim2.fromOffset(30, 28); favBtn.Position = UDim2.new(1, -74, 0.5, -14); favBtn.BackgroundColor3 = Theme.Surface; favBtn.Text = settings.Favorites[song.slug] and "💖" or "🤍"; favBtn.TextSize = 14; favBtn.Parent = row; corner(favBtn, 8)
 		favBtn.MouseButton1Click:Connect(function() settings.Favorites[song.slug] = not settings.Favorites[song.slug] or nil; favBtn.Text = settings.Favorites[song.slug] and "💖" or "🤍"; saveSettings(); if currentCategory == "favorites" then renderList() end end)
-		local pBtn = Instance.new("TextButton"); pBtn.Size = UDim2.fromOffset(34, 28); pBtn.Position = UDim2.new(1, -38, 0.5, -14); pBtn.BackgroundColor3 = Theme.AccentPink; pBtn.Text = "▶"; pBtn.TextColor3 = Theme.TextOnAccent; pBtn.Font = Enum.Font.GothamBold; pBtn.TextSize = 13; pBtn.Parent = row; corner(pBtn, 8)
+		local songHasSheet = hasSheet(song.slug)
+		local pBtn = Instance.new("TextButton"); pBtn.Size = UDim2.fromOffset(34, 28); pBtn.Position = UDim2.new(1, -38, 0.5, -14)
+		pBtn.BackgroundColor3 = songHasSheet and Theme.AccentPink or Theme.Surface
+		pBtn.Text = songHasSheet and "▶" or "✏"
+		pBtn.TextColor3 = songHasSheet and Theme.TextOnAccent or Theme.TextSecondary
+		pBtn.Font = Enum.Font.GothamBold; pBtn.TextSize = 13; pBtn.Parent = row; corner(pBtn, 8)
+		if not songHasSheet then stroke(pBtn, Theme.Border, 1) end
 		pBtn.MouseButton1Click:Connect(function() startSong(song) end)
+		if not songHasSheet then
+			local tag = Instance.new("TextLabel"); tag.Size = UDim2.fromOffset(90, 12); tag.Position = UDim2.fromOffset(10, 40)
+			tag.BackgroundTransparency = 1; tag.Font = Enum.Font.Gotham; tag.Text = "sem partitura"; tag.TextColor3 = Theme.TextSecondary
+			tag.TextSize = 9; tag.TextXAlignment = Enum.TextXAlignment.Left; tag.Parent = row
+			row.Size = UDim2.new(1, 0, 0, 44)
+		end
 	end
 end
 
@@ -2422,6 +2490,69 @@ addSettingBtn(function() return string.format("⚡ Velocidade: %.2fx (clique par
 addSettingBtn(function() return string.format("🔊 Volume: %d%% (clique para alterar)", math.round(settings.Volume * 100)) end, function() settings.Volume = settings.Volume >= 1.0 and 0.2 or math.min(1.0, settings.Volume + 0.2); PianoAdapter.volume = settings.Volume; for _, s in ipairs(soundPool) do s.Volume = settings.Volume end end)
 addSettingBtn(function() return "🔁 Loop: " .. (settings.Loop and "Ligado" or "Desligado") end, function() settings.Loop = not settings.Loop end)
 addSettingBtn(function() return "🔀 Aleatório: " .. (settings.Shuffle and "Ligado" or "Desligado") end, function() settings.Shuffle = not settings.Shuffle end)
+
+-- ===== popup de importar partitura =====
+function openImportPopup(prefillSong)
+	local overlay = Instance.new("Frame")
+	overlay.Size = UDim2.fromScale(1, 1); overlay.BackgroundColor3 = Color3.new(0, 0, 0); overlay.BackgroundTransparency = 0.45
+	overlay.ZIndex = 50; overlay.Parent = gui
+
+	local box = Instance.new("Frame")
+	box.Size = UDim2.fromOffset(380, 300); box.Position = UDim2.new(0.5, -190, 0.5, -150)
+	box.BackgroundColor3 = Theme.Background; box.ZIndex = 51; box.Parent = overlay
+	corner(box, 14); stroke(box, Theme.AccentPurple, 1.5)
+
+	local head = Instance.new("Frame"); head.Size = UDim2.new(1, 0, 0, 34); head.BackgroundColor3 = Theme.Header; head.ZIndex = 51; head.Parent = box
+	corner(head, 14)
+	local headTitle = Instance.new("TextLabel"); headTitle.Size = UDim2.new(1, -40, 1, 0); headTitle.Position = UDim2.fromOffset(12, 0)
+	headTitle.BackgroundTransparency = 1; headTitle.Font = Enum.Font.GothamBold; headTitle.TextSize = 13
+	headTitle.TextColor3 = Theme.TextPrimary; headTitle.TextXAlignment = Enum.TextXAlignment.Left; headTitle.ZIndex = 51
+	headTitle.Text = "📥 Importar partitura"; headTitle.Parent = head
+	local closeX = Instance.new("TextButton"); closeX.Size = UDim2.fromOffset(24, 24); closeX.Position = UDim2.new(1, -30, 0, 5)
+	closeX.BackgroundColor3 = Theme.Card; closeX.Text = "✕"; closeX.Font = Enum.Font.GothamBold; closeX.TextSize = 12
+	closeX.TextColor3 = Theme.TextPrimary; closeX.ZIndex = 51; closeX.Parent = head; corner(closeX, 8)
+	closeX.MouseButton1Click:Connect(function() overlay:Destroy() end)
+
+	local slugLbl = Instance.new("TextLabel"); slugLbl.Size = UDim2.new(1, -24, 0, 16); slugLbl.Position = UDim2.fromOffset(12, 42)
+	slugLbl.BackgroundTransparency = 1; slugLbl.Font = Enum.Font.Gotham; slugLbl.TextSize = 11; slugLbl.TextColor3 = Theme.TextSecondary
+	slugLbl.TextXAlignment = Enum.TextXAlignment.Left; slugLbl.ZIndex = 51; slugLbl.Parent = box
+	slugLbl.Text = prefillSong and ("Música: " .. prefillSong.title .. " — " .. prefillSong.artist .. " (id: " .. prefillSong.slug .. ")")
+		or "Cole o id/slug exato da música (igual aparece em CATALOG) e a partitura."
+
+	local slugBox = Instance.new("TextBox"); slugBox.Size = UDim2.new(1, -24, 0, 28); slugBox.Position = UDim2.fromOffset(12, 60)
+	slugBox.BackgroundColor3 = Theme.Card; slugBox.Font = Enum.Font.Gotham; slugBox.TextSize = 12; slugBox.TextColor3 = Theme.TextPrimary
+	slugBox.PlaceholderText = "id/slug da música (ex: 7-years-lukas-graham)"; slugBox.ClearTextOnFocus = false; slugBox.ZIndex = 51; slugBox.Parent = box
+	corner(slugBox, 8)
+	if prefillSong then slugBox.Text = prefillSong.slug end
+
+	local sheetBox = Instance.new("TextBox"); sheetBox.Size = UDim2.new(1, -24, 0, 150); sheetBox.Position = UDim2.fromOffset(12, 94)
+	sheetBox.BackgroundColor3 = Theme.Card; sheetBox.Font = Enum.Font.Code; sheetBox.TextSize = 11; sheetBox.TextColor3 = Theme.TextPrimary
+	sheetBox.MultiLine = true; sheetBox.ClearTextOnFocus = false; sheetBox.TextXAlignment = Enum.TextXAlignment.Left
+	sheetBox.TextYAlignment = Enum.TextYAlignment.Top; sheetBox.ZIndex = 51; sheetBox.Parent = box
+	sheetBox.PlaceholderText = "Cole aqui a partitura no formato de teclas (ex: f D f D f a d s [6p] 0 e t u p ...)"
+	corner(sheetBox, 8)
+
+	local statusLbl = Instance.new("TextLabel"); statusLbl.Size = UDim2.new(1, -24, 0, 30); statusLbl.Position = UDim2.fromOffset(12, 250)
+	statusLbl.BackgroundTransparency = 1; statusLbl.Font = Enum.Font.Gotham; statusLbl.TextSize = 10; statusLbl.TextColor3 = Theme.TextSecondary
+	statusLbl.TextWrapped = true; statusLbl.TextXAlignment = Enum.TextXAlignment.Left; statusLbl.ZIndex = 51; statusLbl.Parent = box
+	statusLbl.Text = "Só importe partituras que você tenha o direito de usar."
+
+	local confirmBtn = Instance.new("TextButton"); confirmBtn.Size = UDim2.fromOffset(120, 26); confirmBtn.Position = UDim2.new(1, -132, 1, -32)
+	confirmBtn.BackgroundColor3 = Theme.AccentPurple; confirmBtn.Text = "✅ SALVAR"; confirmBtn.TextColor3 = Theme.TextOnAccent
+	confirmBtn.Font = Enum.Font.GothamBold; confirmBtn.TextSize = 12; confirmBtn.ZIndex = 51; confirmBtn.Parent = box
+	corner(confirmBtn, 8)
+	confirmBtn.MouseButton1Click:Connect(function()
+		local ok, msg = importSheet(slugBox.Text, sheetBox.Text)
+		statusLbl.Text = (ok and "✅ " or "❌ ") .. msg
+		if ok then renderList() end
+	end)
+end
+
+local importMenuBtn = Instance.new("TextButton"); importMenuBtn.Size = UDim2.new(1, 0, 0, 28); importMenuBtn.BackgroundColor3 = Theme.Card
+importMenuBtn.Font = Enum.Font.GothamMedium; importMenuBtn.Text = " 📥 Importar partitura"; importMenuBtn.TextColor3 = Theme.TextPrimary
+importMenuBtn.TextSize = 12; importMenuBtn.TextXAlignment = Enum.TextXAlignment.Left; importMenuBtn.Parent = setPanel
+corner(importMenuBtn, 8)
+importMenuBtn.MouseButton1Click:Connect(function() openImportPopup(nil) end)
 
 searchBox:GetPropertyChangedSignal("Text"):Connect(function() currentPage = 1; renderList() end)
 prevBtn.MouseButton1Click:Connect(function() if currentPage > 1 then currentPage -= 1; renderList() end end)
