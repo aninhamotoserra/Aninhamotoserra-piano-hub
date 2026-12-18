@@ -2445,10 +2445,23 @@ local function renderList()
 			end
 			if okCat and (q == "" or string.find(string.lower(s.title .. " " .. s.artist), q, 1, true)) then table.insert(filtered, s) end
 		end
-		if currentCategory == "popular" then table.sort(filtered, function(a, b) return (a.popularity or 0) > (b.popularity or 0) end) end
+		if currentCategory == "popular" then
+			table.sort(filtered, function(a, b) return (a.popularity or 0) > (b.popularity or 0) end)
+		else
+			-- músicas que já têm partitura de verdade aparecem primeiro, senão
+			-- a lista inteira (1.780) parece quebrada só porque as primeiras
+			-- em ordem alfabética ainda não foram importadas
+			table.sort(filtered, function(a, b)
+				local ha, hb = hasSheet(a.slug), hasSheet(b.slug)
+				if ha ~= hb then return ha end
+				return a.title < b.title
+			end)
+		end
 	end
 	local totalPages = math.max(1, math.ceil(#filtered / PAGE_SIZE)); currentPage = math.clamp(currentPage, 1, totalPages)
-	pageLbl.Text = string.format("Página %d / %d (%d músicas)", currentPage, totalPages, #filtered)
+	local readyCount = 0
+	for _, s in ipairs(filtered) do if hasSheet(s.slug) then readyCount += 1 end end
+	pageLbl.Text = string.format("Página %d / %d (%d músicas, %d prontas pra tocar)", currentPage, totalPages, #filtered, readyCount)
 	local sIdx, eIdx = (currentPage - 1) * PAGE_SIZE + 1, math.min(currentPage * PAGE_SIZE, #filtered)
 	for idx = sIdx, eIdx do
 		local song = filtered[idx]
