@@ -1909,6 +1909,19 @@ local CATALOG = {
 }
 
 local BUILTIN_SHEETS = {
+	-- partituras de domínio público, escritas nota por nota (conferidas, não baixadas de lugar nenhum)
+	["frere-jacques-brother-john"] = {
+		Normal = "t y u t  t y u t  u i o  u i o  o p o i u t  o p o i u t  t w t  t w t",
+	},
+	["ode-to-joy"] = {
+		Normal = "u u i o  o i u y  t t y u  u y y  u u i o  o i u y  t t y u  y t t",
+	},
+	["happy-birthday-yellow-notes"] = {
+		Normal = "o o p o s a  o o p o d s  o o s f s a p  g g f s d s",
+	},
+	["alphabet-song"] = {
+		Normal = "t t o o p p o  i i u u y y t  o o i i u u y  o o i i u u y  t t o o p p o  i i u u y y t",
+	},
 	["20-min"] = {
 		Normal = "f f f [egq] f d d - s --  f f f [0gw] f d d - s --  f - [efq] f f f f g d -  s - [0fw] f f f f f d - s --  [efq] f f f f f f f f  f f f [0fw] f f g f d s s --  [efq] f f f d s f f f  f f f [0fw] f f f g f d s s --  [efq] - f -- --  [0aw] - a o p a  s h [efq] - f -- --  [0aw] - a o p a  s h [efq] - f -- --  [0aw] - a o p a  s h [efq] - f -- --  [0aw] - a o p a  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f s [efq] f f f d s --  f f f [0fw] f f f d s --  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f f f [efq] f f f f h --  d s s [0sw] d d d s f --  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f - [efq] f f f - f d s  f d s [0fw] f f f - f d s  f d s [efq] f f f - f d s  f d s [0fw] f f f -- --  f f f f -- --  f f f f - f d s  f d s [efq] f f f - f d s  f d s [0fw] f f f - f f f  f f f [efq] f f f - f d s  f d s [0fw] f f f - s s s  s s s [eqs] s d f - f d s  f d s [0dw] s s s - f f f  f f f [efq] f f f - s s s  d s s [0dw] s s s - f f f f  f f f [deq] - s s - f d s  f d s [0dw] - s s - f f f  f f f [deq] - s s - f d s  f d s [0dw] d s s - f f f  f f f [efq] f f f - f d s  f d s [0fw] d s s - f d s  f d s [efq] d s s - f f f  f f f [0fw] f f f - f f f  f f f [efq] d s s - f f f  f f f [0fw] d s s - d d d  d d d [deq] d s f - f f f  f f f [0fw] d s s - d d d  d d d [deq] d s f - f f f  f f f [0fw] f f f --  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f s [efq] f f f d s --  f f f [0fw] f f f d s --  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f f f [efq] f f f f h --  d s s [0sw] d d d s f --  f f f [efq] f f f f h --  d s s [0sw] d d d s s --  f - [efq] f f f - f d s  f d s [0fw] f f f - f d s  f d s [efq] f f f - f d s  f d s [0fw] f f f -- --  f f f f d s -- --  f f f f d s --  f f f [efq] f f f f s --  f f f [0fw] f f f f s --  f f f f f f f - s [eq] -  f d s [0sw] d d d s s --  f f f [efq] f f f d s --  f f f [0fw] f f f d s --  f f f [ehq] f d d s s --  f f f h f d d s s --  f f f [efq] f f f f s --  f f f [0hw] f d d s s --  f f f [efq] d d d s s --  f f f [0hw] f d d s s --  f f f [efq] f f f f s --  f f f [0fw] f g f d s --  f f f [egq] f d d - s --  f f f [0gw] f d d - s --  f - [efq] f f f f g d -  d - [0fw] f f f f f d - s --  [efq] f f f f f f f f  f f f [0fw] f f g f d s s --  [efq] f f f d s f f f  f f f [0fw] f f f g f d s s --  [efq] - f -- --  [0aw] - a o p a  s h [efq] - f -- --  [0aw] - a o p a  s h [efq] - f -- --  [0aw] - a o p a  s h [efq] - f -- --  [0aw] - a o p a  s h -- --",
 	},
